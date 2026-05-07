@@ -282,6 +282,7 @@ body{font-family:'Nunito',sans-serif;background:var(--bg);color:var(--text);min-
     <span class="val" id="stepsVal">5</span>
     <span id="rarityBadge" class="rarity-badge rb-common">Común</span>
     <button class="btn-sm" onclick="resetRound()">↺ Reiniciar</button>
+    <button class="btn-sm" onclick="resetPoints()" style="border-color:#e5553360;color:#e55" title="Reinicia el contador de tareas a 0 (las mascotas se conservan)">🔄 Reiniciar puntos</button>
   </div>
 
   <!-- BOTTLE TAB -->
@@ -833,19 +834,25 @@ function toggleTask(id){
   const t=p.tasks.find(x=>x.id===id); if(!t)return;
   t.done=!t.done;
   t.doneAt=t.done?Date.now():null;
-  if(t.done){ p.totalDone=(p.totalDone||0)+1; playSound('step');
+  if(t.done){
+    p.totalDone=(p.totalDone||0)+1; playSound('step');
     const done=countDone(p);
     if(done>=totalSteps){ saveProfile(p); setTimeout(()=>triggerVictory(),350); return }
     showToast(`⚡ +1 tarea completada (${done}/${totalSteps})`);
     if(currentMode==='map') moveCharacter(done);
     setGromacsMsg(done);
+  } else {
+    p.totalDone=Math.max((p.totalDone||0)-1,0);
   }
   saveProfile(p); renderTasks(); renderTopbar(); updateVisuals();
 }
 
 function deleteTask(id){
   const p=getProfile(currentPid); if(!p)return;
-  p.tasks=p.tasks.filter(x=>x.id!==id); saveProfile(p); renderTasks(); updateVisuals();
+  const t=p.tasks.find(x=>x.id===id);
+  if(t && t.done) p.totalDone=Math.max((p.totalDone||0)-1,0);
+  p.tasks=p.tasks.filter(x=>x.id!==id);
+  saveProfile(p); renderTasks(); renderTopbar(); updateVisuals();
 }
 
 function renderTasks(){
@@ -883,6 +890,22 @@ function resetRound(){
   saveProfile(p);
   document.getElementById('victBanner').style.display='none';
   renderTasks(); updateVisuals(); showToast('↺ Ronda reiniciada');
+}
+
+function resetPoints(){
+  const p=getProfile(currentPid); if(!p)return;
+  showConfirm('🔄','¿Reiniciar puntos?',
+    `Se reiniciará el progreso de "${p.name}": puntos, tareas y ranking quedarán en 0. Las mascotas se conservan.`,
+    ()=>{
+      p.totalDone=0;
+      p.tasks=[];
+      p.newPets=[];
+      saveProfile(p);
+      document.getElementById('victBanner').style.display='none';
+      renderTasks(); renderTopbar(); updateVisuals();
+      showToast('🔄 Puntos reiniciados');
+    }
+  );
 }
 
 // ═══════════════════════════════════════════════════════
@@ -1292,25 +1315,23 @@ function deleteReportTask(pid, tid){
 // ═══════════════════════════════════════════════════════
 function renderRanking(){
   const db=loadDB();
-  const profs=[...db.profiles].sort((a,b)=>{
-    const sa=(Object.keys(a.collection||{}).length*10)+(a.totalDone||0);
-    const sb=(Object.keys(b.collection||{}).length*10)+(b.totalDone||0);
-    return sb-sa;
-  });
+  const calcScore=(p)=>((p.tasks||[]).filter(t=>t.done).length);
+  const profs=[...db.profiles].sort((a,b)=>calcScore(b)-calcScore(a));
   document.getElementById('lbCount').textContent=`${profs.length} jugadores`;
   const list=document.getElementById('lbList'); list.innerHTML='';
   const medals=['🥇','🥈','🥉'];
   profs.forEach((p,i)=>{
     const petCnt=Object.keys(p.collection||{}).length;
     const petEmojis=Object.keys(p.collection||{}).slice(0,5).map(id=>PETS.find(x=>x.id===id)?.emoji||'').join('')||'—';
-    const score=petCnt*10+(p.totalDone||0);
+    const doneCnt=(p.tasks||[]).filter(t=>t.done).length;
+    const score=doneCnt;
     const isMe=p.id===currentPid;
     const row=document.createElement('div'); row.className='lb-row'+(isMe?' me':'');
     row.innerHTML=`<div class="lb-rank">${medals[i]||i+1}</div>
       <div class="lb-av" style="background:${p.color}">${p.avatarEmoji}</div>
       <div class="lb-info">
         <div class="lb-lname">${esc(p.name)}${isMe?' <span style="font-size:.68rem;color:var(--gold)">(tú)</span>':''}</div>
-        <div class="lb-detail">${p.totalDone||0} tareas · ${petCnt} mascotas</div>
+        <div class="lb-detail">${doneCnt} tareas · ${petCnt} mascotas</div>
         <div class="lb-pets-row">${petEmojis}</div>
       </div>
       <div class="lb-score">${score}</div>`;
